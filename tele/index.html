@@ -206,7 +206,16 @@ function draw() {
   drawLine(at)
 }
 
-context.addCustomMessageListener(CHANNEL, ({ data }) => {
+/** One phone at a time: the first to come keeps the TV until it leaves, and another one is told so ([CastScreen] in the app). */
+let owner = null
+function greet(who, sender) {
+  const taken = !!owner && owner.who !== who && context.getSenders().some((one) => one.id === owner.sender)
+  if (!taken) owner = { who, sender }
+  context.sendCustomMessage(CHANNEL, sender, { taken })
+}
+
+context.addCustomMessageListener(CHANNEL, ({ data, senderId }) => {
+  if (data.who) return greet(data.who, senderId)
   if (data.measure) return measure(data.measure)
   sent = data; drawLyrics(); draw()
 })
