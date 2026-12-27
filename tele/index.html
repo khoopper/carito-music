@@ -63,7 +63,7 @@
   @keyframes turn { to { transform: rotate(360deg) } }
   @keyframes glow { from { opacity: .55; transform: scale(.92) } to { opacity: 1; transform: scale(1.06) } }
 
-  #film { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity .5s; }
+  #film { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; opacity: 0; transition: opacity .5s; }
   #film.on { opacity: 1; }
   .words #cover { transform: scale(.6757); }
   .words #song { opacity: 0; }
@@ -75,7 +75,7 @@
 <body class="idle">
 <canvas id="light" width="192" height="108"></canvas>
 <div id="shade"></div>
-<div id="cover" role="img" aria-label="Carátula"><video id="film" muted loop playsinline></video></div>
+<div id="cover" role="img" aria-label="Carátula"><canvas id="film" width="360" height="360"></canvas></div>
 <section id="song" class="card">
   <h1 data-is="title"></h1><h2 data-is="artist"></h2>
   <div class="bar"><i></i></div><div class="times"><span data-is="at"></span><span data-is="left"></span></div>
@@ -163,18 +163,41 @@ function drawSong(info) {
   drawFilm()
 }
 
-/** A cover that moves: its video over the still one, which stays under it until (or unless) it plays. */
-const reel = $('#film')
-let film = {}
-function drawFilm() {
-  const url = film.song === drawn && film.film || ''
-  if ((reel.dataset.url || '') === url) return
-  reel.dataset.url = url
+/**
+ * A cover that moves: its frames, five by five in each picture the phone sends, over the still one; there and back, so its end is never seen.
+ * Not its video: a TV has one player, and the song has it.
+ */
+const reel = $('#film'), brush = reel.getContext('2d')
+let film = {}, shown = null, turning = 0
+async function drawFilm() {
+  const next = film.song === drawn ? film : null
+  if (shown === next) return
+  shown = next
+  clearInterval(turning)
   reel.classList.remove('on')
-  if (url) { reel.src = url; reel.play().catch(() => {}) } else { reel.removeAttribute('src'); reel.load() }
+  if (!next) return
+  const sheets = await Promise.all(next.sheets.map(async (address) => {
+    const image = new Image()
+    image.src = address
+    await image.decode()
+    return createImageBitmap(image)
+  })).catch(() => null)
+  if (!sheets || shown !== next) return
+  let still = 0, way = 1
+  const show = () => {
+    const place = still % 25, side = reel.width
+    brush.drawImage(sheets[Math.floor(still / 25)], place % 5 * side, Math.floor(place / 5) * side, side, side, 0, 0, side, side)
+  }
+  show()
+  reel.classList.add('on')
+  turning = setInterval(() => {
+    if (toggle === PLAY) return // it stands still with the song
+    still += way
+    if (still >= next.frames - 1) way = -1
+    if (still <= 0) way = 1
+    show()
+  }, 1000 / 12)
 }
-reel.addEventListener('playing', () => reel.classList.add('on'))
-reel.addEventListener('error', () => reel.classList.remove('on'))
 
 function drawLyrics() {
   const lyrics = sent.song === drawn && sent.lyrics || []
@@ -220,10 +243,7 @@ function draw() {
   say('at', clock(at)); say('left', length ? '-' + clock(length - at) : '')
   bars.forEach((bar) => { bar.style.transform = `scaleX(${length ? Math.min(1, at / length) : 0})` })
   const icon = player.getPlayerState() === cast.framework.messages.PlayerState.PAUSED ? PLAY : PAUSE
-  if (icon !== toggle) {
-    $('#toggle').setAttribute('d', toggle = icon)
-    if (icon === PLAY) reel.pause(); else if (reel.dataset.url) reel.play().catch(() => {}) // it stands still with the song
-  }
+  if (icon !== toggle) $('#toggle').setAttribute('d', toggle = icon)
   drawLine(at)
 }
 
@@ -237,7 +257,7 @@ function greet(who, sender) {
 
 context.addCustomMessageListener(CHANNEL, ({ data, senderId }) => {
   if (data.who) return greet(data.who, senderId)
-  if (data.film) { film = data; return drawFilm() }
+  if (data.sheets) { film = data; return drawFilm() }
   if (data.measure) return measure(data.measure)
   sent = data; drawLyrics(); draw()
 })
