@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Carito</title>
+<!--
+  Carito on a TV with Google Cast: the cover and the song, or the lyrics line by line while they are open on the phone.
+  The sound, the cover and every order come from the phone through Google's receiver; the lyrics come on CHANNEL.
+  See it without a TV: node scripts/tele-prueba.mjs
+-->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
+<script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+<style>
+  /* 1rem = 10 px of a 1920 x 1080 TV. */
+  html { font-size: calc(100vw / 192); }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 100vw; height: 100vh; overflow: hidden; background: #0b0d11; color: #fff; font-family: Roboto, sans-serif; cursor: none; }
+  body > * { position: absolute; }
+
+  /* The cover's own colours, as light in a dark room: a few pixels of it stretched over the whole TV (a real blur is too much for some). */
+  #light { inset: -6%; width: 112%; height: 112%; filter: blur(4rem) saturate(1.15); opacity: 0; transition: opacity .9s; }
+  #shade { inset: 0; background: linear-gradient(170deg, rgba(14, 17, 23, .46), rgba(14, 16, 21, .8) 55%, rgba(16, 16, 19, .95)); }
+
+  #cover { left: 13.2rem; top: 17rem; width: 74rem; height: 74rem; border-radius: 4.6rem; background: #1b1e25 center / cover; box-shadow: 0 2.4rem 6rem rgba(0, 0, 0, .45);
+    transform-origin: 0 0; transition: transform .7s cubic-bezier(.3, .9, .3, 1), border-radius .7s; }
+  .card { transition: opacity .45s; }
+  #song { left: 96.8rem; top: 54rem; width: 82rem; transform: translateY(-50%); }
+  #small { left: 13.2rem; top: 70.4rem; width: 50rem; opacity: 0; }
+  h1 { font-weight: 700; font-size: 8.2rem; line-height: 1.12; letter-spacing: -.02em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  h2 { margin-top: 1.2rem; font-weight: 400; font-size: 4.4rem; line-height: 1.25; color: rgba(255, 255, 255, .62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #small h1 { font-size: 4.6rem; -webkit-line-clamp: 1; }
+  #small h2 { margin-top: .4rem; font-size: 3.2rem; }
+  .bar { margin-top: 5.6rem; height: .9rem; border-radius: .5rem; background: rgba(255, 255, 255, .24); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: inherit; background: #fff; transform-origin: 0 0; transform: scaleX(0); }
+  #small .bar { margin-top: 3rem; }
+  .times { margin-top: 1.6rem; display: flex; justify-content: space-between; font-size: 2.6rem; color: rgba(255, 255, 255, .62); font-variant-numeric: tabular-nums; }
+  #keys { margin-top: 5.4rem; display: flex; justify-content: center; gap: 9.4rem; }
+  #keys svg { width: 6.8rem; height: 6.8rem; fill: #fff; }
+
+  #words { left: 76rem; right: 9rem; top: 0; height: 100vh; overflow: hidden; opacity: 0; -webkit-mask: linear-gradient(transparent, #000 20%, #000 80%, transparent); mask: linear-gradient(transparent, #000 20%, #000 80%, transparent); }
+  #lines { position: absolute; top: 50%; left: 0; width: 100%; transition: transform .6s cubic-bezier(.3, .9, .3, 1); }
+  #lines p { width: 78%; padding: 2.9rem 0; font-weight: 700; font-size: 6.2rem; line-height: 1.16; letter-spacing: -.01em; opacity: .2; filter: blur(.35rem); transform-origin: 0 50%;
+    transition: transform .5s cubic-bezier(.3, .9, .3, 1), opacity .5s, filter .5s; }
+  #lines p.near { opacity: .46; filter: blur(.1rem); }
+  #lines p.now { opacity: 1; filter: none; transform: scale(1.28); }
+
+  #hello { inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 9rem; letter-spacing: -.02em; opacity: 0; transition: opacity .6s; }
+
+  .words #cover { transform: scale(.6757); border-radius: 5.2rem; }
+  .words #song { opacity: 0; }
+  .words #small, .words #words { opacity: 1; }
+  .idle > :not(#shade):not(#hello) { opacity: 0 !important; }
+  .idle #hello { opacity: .92; }
+</style>
+</head>
+<body class="idle">
+<canvas id="light" width="16" height="9"></canvas>
+<div id="shade"></div>
+<div id="cover" role="img" aria-label="Carátula"></div>
+<section id="song" class="card">
+  <h1 data-is="title"></h1><h2 data-is="artist"></h2>
+  <div class="bar"><i></i></div><div class="times"><span data-is="at"></span><span data-is="left"></span></div>
+  <div id="keys">
+    <svg viewBox="0 0 24 24"><path d="M12 6.3v11.4c0 .7-.8 1.1-1.4.7l-8-5.7a.9.9 0 0 1 0-1.4l8-5.7c.6-.4 1.4 0 1.4.7zm10 0v11.4c0 .7-.8 1.1-1.4.7l-8-5.7a.9.9 0 0 1 0-1.4l8-5.7c.6-.4 1.4 0 1.4.7z"/></svg>
+    <svg viewBox="0 0 24 24"><path id="toggle"/></svg>
+    <svg viewBox="0 0 24 24"><path d="M12 6.3v11.4c0 .7.8 1.1 1.4.7l8-5.7a.9.9 0 0 0 0-1.4l-8-5.7c-.6-.4-1.4 0-1.4.7zm-10 0v11.4c0 .7.8 1.1 1.4.7l8-5.7a.9.9 0 0 0 0-1.4l-8-5.7c-.6-.4-1.4 0-1.4.7z"/></svg>
+  </div>
+</section>
+<section id="small" class="card">
+  <h1 data-is="title"></h1><h2 data-is="artist"></h2>
+  <div class="bar"><i></i></div><div class="times"><span data-is="at"></span><span data-is="left"></span></div>
+</section>
+<div id="words" class="card"><div id="lines"></div></div>
+<div id="hello">Carito</div>
+<audio id="sound"></audio>
+
+<script>
+const CHANNEL = 'urn:x-cast:com.khoopper.carito'
+const PAUSE = 'M7 4h2.6c.6 0 1 .4 1 1v14c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V5c0-.6.4-1 1-1zm7.4 0H17c.6 0 1 .4 1 1v14c0 .6-.4 1-1 1h-2.6c-.6 0-1-.4-1-1V5c0-.6.4-1 1-1z'
+const PLAY = 'M7 4.6v14.8c0 .8.9 1.3 1.6.8l11.2-7.4a1 1 0 0 0 0-1.6L8.6 3.8C7.9 3.3 7 3.8 7 4.6z'
+/** A line lights up slightly before its time, so it lands as the singer starts (as on the phone). */
+const LEAD = 0.25
+const $ = (q) => document.querySelector(q)
+const all = (q) => document.querySelectorAll(q)
+
+const context = cast.framework.CastReceiverContext.getInstance()
+const player = context.getPlayerManager()
+player.setMediaElement($('#sound'))
+
+/** The song drawn (its address), and the lyrics the phone sent: { song, lyrics: [[ms, text]] }. */
+let drawn = null, sent = {}, lit = -1, seen = -Infinity
+
+const say = (what, text) => all(`[data-is=${what}]`).forEach((e) => { if (e.textContent !== text) e.textContent = text })
+const clock = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
+const picture = (url) => url ? `url(${JSON.stringify(url)})` : ''
+
+function drawSong(info) {
+  drawn = info.contentId
+  const card = info.metadata || {}, art = card.images && card.images[0] && card.images[0].url
+  say('title', card.title || ''); say('artist', card.artist || '')
+  $('#cover').style.backgroundImage = picture(art)
+  const light = $('#light')
+  light.style.opacity = 0
+  if (art) {
+    const image = new Image()
+    image.onload = () => { if (drawn === info.contentId) { light.getContext('2d').drawImage(image, 0, 0, 16, 9); light.style.opacity = 1 } }
+    image.src = art
+  }
+  drawLyrics()
+}
+
+function drawLyrics() {
+  const lyrics = sent.song === drawn && sent.lyrics || []
+  document.body.classList.toggle('words', lyrics.length > 0)
+  // The lines leave with the page, not before it.
+  if (lyrics.length) $('#lines').replaceChildren(...lyrics.map(([, text]) => { const p = document.createElement('p'); p.textContent = text || '♪'; return p }))
+  lit = -2
+}
+
+function drawLine(seconds) {
+  if (!document.body.classList.contains('words')) return
+  let now = sent.lyrics.length - 1
+  while (now >= 0 && sent.lyrics[now][0] / 1000 > seconds + LEAD) now--
+  if (now === lit) return
+  lit = now
+  const lines = $('#lines').children, middle = lines[Math.max(0, now)]
+  for (let i = 0; i < lines.length; i++) lines[i].className = i === now ? 'now' : Math.abs(i - now) === 1 ? 'near' : ''
+  $('#lines').style.transform = `translateY(${-(middle.offsetTop + middle.offsetHeight / 2)}px)`
+}
+
+function draw() {
+  const info = player.getMediaInformation()
+  if (info) seen = performance.now()
+  // Between one song and the next there is none for a moment: the last one stays.
+  document.body.classList.toggle('idle', performance.now() - seen > 8000)
+  if (!info) return
+  if (info.contentId !== drawn) drawSong(info)
+  const at = player.getCurrentTimeSec() || 0, length = player.getDurationSec() || info.duration || 0
+  say('at', clock(at)); say('left', length ? '-' + clock(length - at) : '')
+  all('.bar i').forEach((bar) => { bar.style.transform = `scaleX(${length ? Math.min(1, at / length) : 0})` })
+  $('#toggle').setAttribute('d', player.getPlayerState() === cast.framework.messages.PlayerState.PAUSED ? PLAY : PAUSE)
+  drawLine(at)
+}
+
+context.addCustomMessageListener(CHANNEL, ({ data }) => { sent = data; drawLyrics(); draw() })
+setInterval(draw, 250)
+
+// The TV's remote, where it reaches the page: the queue lives in the phone, so next and previous are asked of it.
+addEventListener('keydown', ({ key }) => {
+  if (key === 'Enter' || key === 'MediaPlayPause') player.getPlayerState() === cast.framework.messages.PlayerState.PAUSED ? player.play() : player.pause()
+  else if (key === 'ArrowRight' || key === 'MediaTrackNext') context.sendCustomMessage(CHANNEL, undefined, { go: 1 })
+  else if (key === 'ArrowLeft' || key === 'MediaTrackPrevious') context.sendCustomMessage(CHANNEL, undefined, { go: -1 })
+})
+
+context.start({ customNamespaces: { [CHANNEL]: cast.framework.system.MessageType.JSON } })
+</script>
+</body>
+</html>
