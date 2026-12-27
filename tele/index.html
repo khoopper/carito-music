@@ -54,9 +54,11 @@
   #flower { position: relative; width: 46rem; height: 46rem; }
   #flower i, #flower b, #flower img { position: absolute; inset: 0; width: 100%; height: 100%; }
   #flower i { inset: -55%; width: 210%; height: 210%; background: radial-gradient(closest-side, rgba(138, 63, 214, .5), rgba(96, 40, 170, .18) 52%, transparent); }
-  .idle #flower i { animation: glow 7s ease-in-out infinite alternate; }
-  .idle #flower b { animation: open 1.8s cubic-bezier(.2, .8, .2, 1) both; }
-  .idle #flower img { animation: turn 90s linear infinite; }
+  /* It opens once, and never starts over: while a song shows it stands still, and then it turns on from where it was. */
+  #flower i { animation: glow 7s ease-in-out infinite alternate; }
+  #flower b { animation: open 1.8s cubic-bezier(.2, .8, .2, 1) both; }
+  #flower img { animation: turn 90s linear infinite; }
+  body:not(.idle) #flower * { animation-play-state: paused; }
   @keyframes open { from { transform: scale(.35) rotate(-70deg); opacity: 0 } }
   @keyframes turn { to { transform: rotate(360deg) } }
   @keyframes glow { from { opacity: .55; transform: scale(.92) } to { opacity: 1; transform: scale(1.06) } }
