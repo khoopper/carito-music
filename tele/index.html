@@ -63,6 +63,8 @@
   @keyframes turn { to { transform: rotate(360deg) } }
   @keyframes glow { from { opacity: .55; transform: scale(.92) } to { opacity: 1; transform: scale(1.06) } }
 
+  #film { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity .5s; }
+  #film.on { opacity: 1; }
   .words #cover { transform: scale(.6757); }
   .words #song { opacity: 0; }
   .words #small, .words #words { opacity: 1; }
@@ -73,7 +75,7 @@
 <body class="idle">
 <canvas id="light" width="192" height="108"></canvas>
 <div id="shade"></div>
-<div id="cover" role="img" aria-label="Carátula"></div>
+<div id="cover" role="img" aria-label="Carátula"><video id="film" muted loop playsinline></video></div>
 <section id="song" class="card">
   <h1 data-is="title"></h1><h2 data-is="artist"></h2>
   <div class="bar"><i></i></div><div class="times"><span data-is="at"></span><span data-is="left"></span></div>
@@ -158,7 +160,21 @@ function drawSong(info) {
   say('title', card.title || ''); say('artist', card.artist || '')
   drawCover(info.contentId, art)
   drawLyrics()
+  drawFilm()
 }
+
+/** A cover that moves: its video over the still one, which stays under it until (or unless) it plays. */
+const reel = $('#film')
+let film = {}
+function drawFilm() {
+  const url = film.song === drawn && film.film || ''
+  if ((reel.dataset.url || '') === url) return
+  reel.dataset.url = url
+  reel.classList.remove('on')
+  if (url) { reel.src = url; reel.play().catch(() => {}) } else { reel.removeAttribute('src'); reel.load() }
+}
+reel.addEventListener('playing', () => reel.classList.add('on'))
+reel.addEventListener('error', () => reel.classList.remove('on'))
 
 function drawLyrics() {
   const lyrics = sent.song === drawn && sent.lyrics || []
@@ -204,7 +220,10 @@ function draw() {
   say('at', clock(at)); say('left', length ? '-' + clock(length - at) : '')
   bars.forEach((bar) => { bar.style.transform = `scaleX(${length ? Math.min(1, at / length) : 0})` })
   const icon = player.getPlayerState() === cast.framework.messages.PlayerState.PAUSED ? PLAY : PAUSE
-  if (icon !== toggle) $('#toggle').setAttribute('d', toggle = icon)
+  if (icon !== toggle) {
+    $('#toggle').setAttribute('d', toggle = icon)
+    if (icon === PLAY) reel.pause(); else if (reel.dataset.url) reel.play().catch(() => {}) // it stands still with the song
+  }
   drawLine(at)
 }
 
@@ -218,6 +237,7 @@ function greet(who, sender) {
 
 context.addCustomMessageListener(CHANNEL, ({ data, senderId }) => {
   if (data.who) return greet(data.who, senderId)
+  if (data.film) { film = data; return drawFilm() }
   if (data.measure) return measure(data.measure)
   sent = data; drawLyrics(); draw()
 })
