@@ -120,16 +120,26 @@ function paint(image) {
   light.style.opacity = 1
 }
 
+/** The cover before stays until this one is here whole (no black square between two songs), and it is opened away from the page's own thread: a TV takes half a second. */
+async function drawCover(song, art) {
+  const image = new Image()
+  try {
+    image.src = art
+    await image.decode()
+    const small = await createImageBitmap(image, { resizeWidth: 64, resizeHeight: 36 })
+    if (drawn !== song) return
+    $('#cover').style.backgroundImage = picture(art)
+    requestAnimationFrame(() => paint(small))
+  } catch {
+    if (drawn === song) { $('#cover').style.backgroundImage = ''; $('#light').style.opacity = 0 }
+  }
+}
+
 function drawSong(info) {
   drawn = info.contentId
   const card = info.metadata || {}, art = card.images && card.images[0] && card.images[0].url
   say('title', card.title || ''); say('artist', card.artist || '')
-  const image = new Image()
-  // The cover before stays until this one is here whole: never a black square between two songs.
-  const show = () => { if (drawn === info.contentId) $('#cover').style.backgroundImage = picture(image.src) }
-  image.onload = () => { if (drawn === info.contentId) { show(); paint(image) } }
-  image.onerror = () => { if (drawn === info.contentId) { $('#cover').style.backgroundImage = ''; $('#light').style.opacity = 0 } }
-  if (art) image.src = art; else image.onerror()
+  drawCover(info.contentId, art)
   drawLyrics()
 }
 
