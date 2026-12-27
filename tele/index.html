@@ -182,6 +182,8 @@ function drawLine(seconds) {
   let now = sent.lyrics.length - 1
   while (now >= 0 && sent.lyrics[now][0] / 1000 > seconds + LEAD) now--
   if (now === lit) return
+  // Gone to another part of the song: its lines are there at once, not on their way from where they were.
+  $('#lines').style.transition = Math.abs(now - lit) > 3 ? 'none' : ''
   lit = now
   const lines = $('#lines').children, middle = lines[Math.max(0, now)]
   const near = ['now', 'near', 'far']
