@@ -40,9 +40,9 @@
 
   /* Only opacity and transform move: a blur or a mask over moving lines is what makes a TV stutter. */
   #words { left: 76rem; right: 9rem; top: 0; height: 100vh; overflow: hidden; opacity: 0; }
-  #lines { position: absolute; top: 50%; left: 0; width: 100%; transition: transform .4s cubic-bezier(.3, .9, .3, 1); will-change: transform; }
+  #lines { position: absolute; top: 50%; left: 0; width: 100%; transition: transform .32s cubic-bezier(.3, .9, .3, 1); will-change: transform; }
   #lines p { width: 78%; padding: 2.7rem 0; font-weight: 700; font-size: 6.2rem; line-height: 1.16; letter-spacing: -.01em; opacity: 0; transform-origin: 0 50%;
-    transition: transform .35s cubic-bezier(.3, .9, .3, 1), opacity .35s; }
+    transition: transform .28s cubic-bezier(.3, .9, .3, 1), opacity .22s; }
   #lines small { display: block; margin-top: .9rem; font-weight: 500; font-size: 3.7rem; line-height: 1.22; letter-spacing: 0; opacity: .72; }
   #lines .far { opacity: .16; }
   #lines .near { opacity: .42; }
@@ -93,8 +93,8 @@
 const CHANNEL = 'urn:x-cast:com.khoopper.carito'
 const PAUSE = 'M7 4h2.6c.6 0 1 .4 1 1v14c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V5c0-.6.4-1 1-1zm7.4 0H17c.6 0 1 .4 1 1v14c0 .6-.4 1-1 1h-2.6c-.6 0-1-.4-1-1V5c0-.6.4-1 1-1z'
 const PLAY = 'M7 4.6v14.8c0 .8.9 1.3 1.6.8l11.2-7.4a1 1 0 0 0 0-1.6L8.6 3.8C7.9 3.3 7 3.8 7 4.6z'
-/** A line lights up slightly before its time, so it lands as the singer starts (as on the phone). */
-const LEAD = 0.25
+/** A line lights up slightly before its time, so it lands as the singer starts: what it takes to light, and a breath more. */
+const LEAD = 0.35
 const $ = (q) => document.querySelector(q)
 const all = (q) => document.querySelectorAll(q)
 
@@ -111,6 +111,21 @@ const bars = [...document.querySelectorAll('.bar i')]
 const say = (what, text) => all(`[data-is=${what}]`).forEach((e) => { if (e.textContent !== text) e.textContent = text })
 const clock = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 const picture = (url) => url ? `url(${JSON.stringify(url)})` : ''
+
+/**
+ * The second that is heard. A TV's sound tells its own time in jumps, up to half a second late (the lyrics came behind the singer): the page's
+ * clock carries it from one jump to the next. What counts is the best of the last moments, so a stop to fill up is noticed at once.
+ */
+const beats = []
+function heard() {
+  const at = player.getCurrentTimeSec() || 0, now = performance.now() / 1000
+  if (player.getPlayerState() !== cast.framework.messages.PlayerState.PLAYING) { beats.length = 0; return at }
+  const last = beats[beats.length - 1]
+  if (last && Math.abs(at - now - last.gap) > 1.2) beats.length = 0 // gone to another second of the song
+  beats.push({ now, gap: at - now })
+  while (now - beats[0].now > 1.5) beats.shift()
+  return now + Math.max(...beats.map((b) => b.gap))
+}
 
 /** The cover, softened until only its colours are left. */
 function paint(image) {
@@ -156,7 +171,7 @@ function drawLyrics() {
       return p
     }))
     lit = -2
-    drawLine(player.getCurrentTimeSec() || 0)
+    drawLine(heard())
     $('#lines').offsetTop
     $('#lines').style.transition = ''
   }
@@ -181,7 +196,7 @@ function draw() {
   document.body.classList.toggle('idle', performance.now() - seen > 8000)
   if (!info) return
   if (info.contentId !== drawn) drawSong(info)
-  const here = info !== coming, at = here && player.getCurrentTimeSec() || 0, length = here && player.getDurationSec() || info.duration || 0
+  const here = info !== coming, at = here ? heard() : 0, length = here && player.getDurationSec() || info.duration || 0
   say('at', clock(at)); say('left', length ? '-' + clock(length - at) : '')
   bars.forEach((bar) => { bar.style.transform = `scaleX(${length ? Math.min(1, at / length) : 0})` })
   const icon = player.getPlayerState() === cast.framework.messages.PlayerState.PAUSED ? PLAY : PAUSE
@@ -208,11 +223,14 @@ setInterval(draw, 100)
 /** How smooth it is on this very TV: { measure: seconds } is answered with its frames a second and the longest wait for one. */
 function measure(seconds) {
   const began = performance.now()
-  let last = began, frames = 0, longest = 0
+  let last = began, frames = 0, longest = 0, told = 0, jump = 0, behind = 0
   const step = (now) => {
     frames++; longest = Math.max(longest, now - last); last = now
+    const at = player.getCurrentTimeSec() || 0
+    if (at !== told) { if (told) jump = Math.max(jump, at - told); told = at }
+    behind = Math.max(behind, heard() - at)
     if (now - began < seconds * 1000) return requestAnimationFrame(step)
-    context.sendCustomMessage(CHANNEL, undefined, { fps: Math.round(frames / (now - began) * 1000), longest: Math.round(longest), size: innerWidth + 'x' + innerHeight, engine: (navigator.userAgent.match(/Chrome\/\d+/) || [''])[0] })
+    context.sendCustomMessage(CHANNEL, undefined, { fps: Math.round(frames / (now - began) * 1000), longest: Math.round(longest), jump: Math.round(jump * 1000), behind: Math.round(behind * 1000), hidden: strangers, size: innerWidth + 'x' + innerHeight, engine: (navigator.userAgent.match(/Chrome\/\d+/) || [''])[0] })
   }
   requestAnimationFrame(step)
 }
@@ -223,6 +241,22 @@ addEventListener('keydown', ({ key }) => {
   else if (key === 'ArrowRight' || key === 'MediaTrackNext') context.sendCustomMessage(CHANNEL, undefined, { go: 1 })
   else if (key === 'ArrowLeft' || key === 'MediaTrackPrevious') context.sendCustomMessage(CHANNEL, undefined, { go: -1 })
 })
+
+/**
+ * Google's program lays its own controls over any page on a TV with a remote (a bar, when the song is moved or paused from the phone). This screen
+ * is ours whole: whatever it did not bring itself is not shown.
+ */
+const strangers = []
+const ours = new Set([document.head, document.body, ...document.body.children])
+const hide = () => [...document.documentElement.children, ...document.body.children].forEach((e) => {
+  if (ours.has(e)) return
+  ours.add(e)
+  if (/^(SCRIPT|STYLE|LINK)$/.test(e.tagName)) return
+  strangers.push(e.tagName.toLowerCase() + (e.id ? '#' + e.id : ''))
+  e.style.setProperty('display', 'none', 'important')
+})
+new MutationObserver(hide).observe(document.documentElement, { childList: true })
+new MutationObserver(hide).observe(document.body, { childList: true })
 
 // Plain sound only: the players for films stay out, and the page opens sooner.
 context.start({ customNamespaces: { [CHANNEL]: cast.framework.system.MessageType.JSON }, skipPlayersLoad: true })
