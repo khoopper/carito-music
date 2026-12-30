@@ -164,7 +164,7 @@ function drawSong(info) {
 }
 
 /**
- * A cover that moves: its frames, five by five in each picture the phone sends, over the still one; there and back, so its end is never seen.
+ * A cover that moves: its frames, [side] by [side] in each picture the phone sends, over the still one, round and round (the phone melts its end into its beginning).
  * Not its video: a TV has one player, and the song has it.
  */
 const reel = $('#film'), brush = reel.getContext('2d')
@@ -183,18 +183,17 @@ async function drawFilm() {
     return createImageBitmap(image)
   })).catch(() => null)
   if (!sheets || shown !== next) return
-  let still = 0, way = 1
+  const each = next.side || 5 // a Carito of before 2026-12-29 does not say it
+  let still = 0
   const show = () => {
-    const place = still % 25, side = reel.width
-    brush.drawImage(sheets[Math.floor(still / 25)], place % 5 * side, Math.floor(place / 5) * side, side, side, 0, 0, side, side)
+    const place = still % (each * each), sheet = sheets[Math.floor(still / (each * each))], from = Math.floor(sheet.width / each)
+    brush.drawImage(sheet, place % each * from, Math.floor(place / each) * from, from, from, 0, 0, reel.width, reel.height)
   }
   show()
   reel.classList.add('on')
   turning = setInterval(() => {
     if (toggle === PLAY) return // it stands still with the song
-    still += way
-    if (still >= next.frames - 1) way = -1
-    if (still <= 0) way = 1
+    still = (still + 1) % next.frames
     show()
   }, 1000 / 12)
 }
